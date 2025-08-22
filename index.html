@@ -4,42 +4,104 @@
     <title>EEG Data Visualizer</title>
     <style>
       body {
-        font-family: Arial, sans-serif;
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
         margin: 20px;
+        line-height: 1.6;
+        color: #333;
       }
       .controls {
         margin-bottom: 20px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 15px;
+        align-items: flex-end;
+      }
+      .control-group {
+        display: flex;
+        flex-direction: column;
+      }
+      .button-group {
+        display: flex;
+        gap: 10px;
+        margin-left: auto;
+      }
+      label {
+        font-size: 0.9em;
+        color: #555;
+        margin-bottom: 4px;
       }
       select, button {
-        padding: 8px;
-        margin-right: 10px;
+        padding: 8px 12px;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+        font-size: 14px;
+      }
+      button {
+        background-color: #4a6cf7;
+        color: white;
+        border: none;
+        cursor: pointer;
+        transition: background-color 0.2s;
+      }
+      button:hover {
+        background-color: #3a5bd9;
+      }
+      button:disabled {
+        background-color: #cccccc;
+        cursor: not-allowed;
+      }
+      .chart-container {
+        background: white;
+        border-radius: 8px;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        padding: 20px;
+        margin-top: 20px;
       }
     </style>
   </head>
   <body>
     <h2>EEG Data Visualizer</h2>
     <div class="controls">
-      <select id="dataType">
-        <option value="">Select Data Type</option>
-        <option value="alpha-reative-state">Alpha Creative State</option>
-        <option value="alpha-resting-state">Alpha Resting State</option>
-        <option value="eyes-closed">Eyes Closed</option>
-        <option value="ssvep">SSVEP</option>
-        <option value="visual-evoked-potential">Visual Evoked Potential</option>
-      </select>
+      <div class="control-group">
+        <label for="dataType">Data Type:</label>
+        <select id="dataType">
+          <option value="">Select Data Type</option>
+          <option value="alpha-reative-state">Alpha Creative State</option>
+          <option value="alpha-resting-state">Alpha Resting State</option>
+          <option value="eyes-closed">Eyes Closed</option>
+          <option value="ssvep">SSVEP</option>
+          <option value="visual-evoked-potential">Visual Evoked Potential</option>
+        </select>
+      </div>
       
-      <select id="dataFile" disabled>
-        <option value="">Select a file</option>
-      </select>
+      <div class="control-group">
+        <label for="dataFile">Data File:</label>
+        <select id="dataFile" disabled>
+          <option value="">Select a file</option>
+        </select>
+      </div>
       
-      <button id="loadBtn" disabled>Load Data</button>
+      <div class="control-group">
+        <label for="metricType">Metric:</label>
+        <select id="metricType">
+          <option value="raw">Raw EEG</option>
+          <option value="calm">Calm Score</option>
+          <option value="focus">Focus Score</option>
+        </select>
+      </div>
+      
+      <div class="button-group">
+        <button id="loadBtn" disabled>Load Data</button>
+        <button id="downloadBtn" disabled>Download JSON</button>
+      </div>
     </div>
-    <canvas
-      id="alphaChart"
-      width="800"
-      height="400"
-      style="border:1px solid #000000;"
-    ></canvas>
+    <div class="chart-container">
+      <canvas
+        id="eegChart"
+        width="800"
+        height="400"
+      ></canvas>
+    </div>
     <script>
       // Available data files structure with actual file names
       const dataFiles = {
@@ -73,6 +135,17 @@
       const dataTypeSelect = document.getElementById('dataType');
       const dataFileSelect = document.getElementById('dataFile');
       const loadBtn = document.getElementById('loadBtn');
+      const downloadBtn = document.getElementById('downloadBtn');
+      
+      // Store the current data for visualization and downloading
+      let currentJsonData = null;
+      let currentMetricData = {
+        timestamps: [],
+        values: [],
+        type: 'raw',
+        min: 0,
+        max: 1
+      };
 
       // Event listeners
       dataTypeSelect.addEventListener('change', updateFileDropdown);
@@ -98,16 +171,58 @@
         }
       }
 
-      // Enable/disable load button based on selection
+      // Enable/disable buttons based on selection
       dataFileSelect.addEventListener('change', () => {
-        loadBtn.disabled = !dataFileSelect.value;
+        const hasSelection = !!dataFileSelect.value;
+        loadBtn.disabled = !hasSelection;
+        downloadBtn.disabled = !hasSelection;
+      });
+      
+      // Handle download button click
+      downloadBtn.addEventListener('click', () => {
+        if (!currentJsonData || !currentMetricData.values.length) {
+          showError('No data available to download');
+          return;
+        }
+        
+        const dataFile = dataFileSelect.value;
+        const metricType = document.getElementById('metricType').value;
+        
+        if (!dataFile) {
+          showError('Please select a data file to download');
+          return;
+        }
+        
+        // Create data array with timestamp and metric value
+        const downloadData = currentMetricData.timestamps.map((timestamp, i) => ({
+          timestamp,
+          value: currentMetricData.values[i]
+        }));
+        
+        // Create a download link
+        const metricName = {
+          'raw': 'eeg',
+          'calm': 'calm',
+          'focus': 'focus'
+        }[metricType] || 'data';
+        
+        const filename = dataFile.replace('.json', `_${metricName}.json`);
+        const dataStr = 'data:text/json;charset=utf-8,' + 
+          encodeURIComponent(JSON.stringify(downloadData, null, 2));
+          
+        const downloadAnchorNode = document.createElement('a');
+        downloadAnchorNode.setAttribute('href', dataStr);
+        downloadAnchorNode.setAttribute('download', filename);
+        document.body.appendChild(downloadAnchorNode);
+        downloadAnchorNode.click();
+        downloadAnchorNode.remove();
       });
 
       // Function to fetch and plot the data
       async function loadAndPlotData() {
         clearCanvas(); // Clear the canvas before plotting new data
         
-        const canvas = document.getElementById("alphaChart");
+        const canvas = document.getElementById("eegChart");
         const ctx = canvas.getContext("2d");
         
         try {
@@ -122,15 +237,15 @@
           if (!response.ok) {
             throw new Error(`Failed to load data file: ${response.statusText}`);
           }
-          const jsonData = await response.json();
+          currentJsonData = await response.json();
           
           // Extract samples array from the JSON
-          const samples = jsonData.samples || [];
+          const samples = currentJsonData.samples || [];
           if (samples.length === 0) {
             throw new Error('No data samples found in the file');
           }
 
-          const canvas = document.getElementById("alphaChart");
+          const canvas = document.getElementById("eegChart");
           const ctx = canvas.getContext("2d");
 
           // Extract x and y values
@@ -199,6 +314,26 @@
           ctx.font = '16px Arial';
           ctx.textAlign = 'center';
           ctx.fillText(`${dataType} - ${dataFile.replace('.json', '')}`, canvas.width / 2, 30);
+
+              // Process the selected metric type
+          const metricType = document.getElementById('metricType').value;
+          
+          // Initialize currentMetricData with raw data first
+          currentMetricData = {
+            timestamps: xValues,
+            values: yValues,
+            type: 'raw',
+            min: yMin,
+            max: yMax
+          };
+          
+          // Process the selected metric if not raw
+          if (metricType !== 'raw') {
+            processMetricData(metricType);
+          }
+          
+          // Draw the chart with the processed data
+          drawChart();
         } catch (error) {
           console.error("Error loading or plotting data:", error);
           const errorDiv = document.getElementById('error') || document.createElement('div');
@@ -213,9 +348,10 @@
 
       // Clear the canvas completely
       function clearCanvas() {
-        const canvas = document.getElementById("alphaChart");
+        const canvas = document.getElementById("eegChart");
+        if (!canvas) return;
+        
         const ctx = canvas.getContext("2d");
-        // Clear the entire canvas
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         
         // Clear any error messages
@@ -224,8 +360,25 @@
           errorDiv.remove();
         }
         
-        // Redraw the axes
+        // Draw empty axes
         drawAxes(ctx, canvas);
+      }
+      
+      // Show error message
+      function showError(message) {
+        let errorDiv = document.getElementById('error');
+        if (!errorDiv) {
+          errorDiv = document.createElement('div');
+          errorDiv.id = 'error';
+          errorDiv.style.color = '#e74c3c';
+          errorDiv.style.marginTop = '10px';
+          errorDiv.style.padding = '10px';
+          errorDiv.style.border = '1px solid #f5c6cb';
+          errorDiv.style.borderRadius = '4px';
+          errorDiv.style.backgroundColor = '#f8d7da';
+          document.querySelector('.chart-container').appendChild(errorDiv);
+        }
+        errorDiv.textContent = message;
       }
       
       // Draw just the axes
@@ -234,7 +387,8 @@
         
         // Draw x axis
         ctx.beginPath();
-        ctx.strokeStyle = 'black';
+        ctx.strokeStyle = '#ddd';
+        ctx.lineWidth = 1;
         ctx.moveTo(padding, canvas.height - padding);
         ctx.lineTo(canvas.width - padding, canvas.height - padding);
         ctx.stroke();
@@ -245,14 +399,31 @@
         ctx.lineTo(padding, canvas.height - padding);
         ctx.stroke();
 
-        // Label axes
-        ctx.font = "12px Arial";
-        ctx.fillStyle = 'black';
-        ctx.fillText("Timestamp (ms)", canvas.width / 2, canvas.height - 10);
-        ctx.save();
-        ctx.rotate(-Math.PI / 2);
-        ctx.fillText("Signal Value", -canvas.height / 2, 20);
-        ctx.restore();
+        // Draw grid lines and labels
+        ctx.font = "10px Arial";
+        ctx.fillStyle = '#777';
+        ctx.textAlign = 'right';
+        
+        // Y-axis grid lines and labels
+        const ySteps = 5;
+        for (let i = 0; i <= ySteps; i++) {
+          const y = padding + (i * (canvas.height - 2 * padding) / ySteps);
+          const value = currentMetricData.max - (i / ySteps) * (currentMetricData.max - currentMetricData.min);
+          
+          // Grid line
+          ctx.beginPath();
+          ctx.strokeStyle = '#eee';
+          ctx.moveTo(padding, y);
+          ctx.lineTo(canvas.width - padding, y);
+          ctx.stroke();
+          
+          // Label
+          ctx.fillText(value.toFixed(2), padding - 10, y + 4);
+        }
+        
+        // X-axis label
+        ctx.textAlign = 'center';
+        ctx.fillText("Time (s)", canvas.width / 2, canvas.height - 15);
       }
       
       // Simple moving average function to smooth the data
@@ -274,6 +445,175 @@
           smoothed.push(sum / count);
         }
         return smoothed;
+      }
+      
+      // Process the data based on selected metric type
+      function processMetricData(metricType) {
+        if (!currentJsonData || !currentJsonData.samples) return;
+        
+        const samples = currentJsonData.samples;
+        
+        switch(metricType) {
+          case 'calm':
+            calculateCalmScore(samples);
+            break;
+          case 'focus':
+            calculateFocusScore(samples);
+            break;
+          default:
+            // For 'raw' or unknown types, use the raw signal
+            calculateRawSignal(samples);
+        }
+      }
+      
+      // Calculate raw signal (first channel)
+      function calculateRawSignal(samples) {
+        currentMetricData.values = samples.map(sample => 
+          sample.data && sample.data.length > 0 ? parseFloat(sample.data[0]) : 0
+        );
+        currentMetricData.type = 'raw';
+        
+        // Update min/max for the chart
+        currentMetricData.min = Math.min(...currentMetricData.values);
+        currentMetricData.max = Math.max(...currentMetricData.values);
+      }
+      
+      // Calculate calm score (simplified alpha/beta ratio)
+      function calculateCalmScore(samples) {
+        const windowSize = 10;
+        const scores = [];
+        
+        for (let i = 0; i < samples.length; i++) {
+          // Simple moving average of first channel as a placeholder
+          let sum = 0;
+          let count = 0;
+          for (let j = Math.max(0, i - windowSize); j <= Math.min(samples.length - 1, i + windowSize); j++) {
+            const val = parseFloat(samples[j].data[0]);
+            // Normalize to 0-1 range (this is a simplification)
+            const normalized = (val + 50) / 100; // Assuming values are roughly between -50 and 50
+            sum += Math.abs(normalized);
+            count++;
+          }
+          // Invert so higher values = calmer (this is very simplified)
+          scores.push(1 - (sum / count));
+        }
+        
+        // Apply some smoothing
+        currentMetricData.values = smoothData(scores, 20);
+        currentMetricData.type = 'calm';
+        currentMetricData.min = 0;
+        currentMetricData.max = 1;
+      }
+      
+      // Calculate focus score (simplified beta/theta ratio)
+      function calculateFocusScore(samples) {
+        const windowSize = 10;
+        const scores = [];
+        
+        for (let i = 0; i < samples.length; i++) {
+          // Simple variance calculation as a placeholder
+          let sum = 0;
+          let sumSq = 0;
+          let count = 0;
+          
+          for (let j = Math.max(0, i - windowSize); j <= Math.min(samples.length - 1, i + windowSize); j++) {
+            const val = parseFloat(samples[j].data[0]);
+            sum += val;
+            sumSq += val * val;
+            count++;
+          }
+          
+          const mean = sum / count;
+          const variance = (sumSq / count) - (mean * mean);
+          // Higher variance might indicate more focused state (this is a simplification)
+          // Normalize to 0-1 range
+          const normalized = Math.min(1, Math.max(0, (variance / 500) + 0.5));
+          scores.push(normalized);
+        }
+        
+        // Apply some smoothing
+        currentMetricData.values = smoothData(scores, 20);
+        currentMetricData.type = 'focus';
+        currentMetricData.min = 0;
+        currentMetricData.max = 1;
+      }
+      
+      // Draw the chart with the current metric data
+      function drawChart() {
+        const canvas = document.getElementById("eegChart");
+        if (!canvas) return;
+        
+        const ctx = canvas.getContext("2d");
+        const padding = 50;
+        
+        // Clear the canvas
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        if (!currentMetricData.values || currentMetricData.values.length === 0) {
+          console.log('No data to plot');
+          return;
+        }
+        
+        const xValues = currentMetricData.timestamps;
+        const yValues = currentMetricData.values;
+        
+        if (xValues.length === 0 || yValues.length === 0) {
+          console.log('No data points to plot');
+          return;
+        }
+        
+        const xMin = Math.min(...xValues);
+        const xMax = Math.max(...xValues);
+        const yMin = currentMetricData.min;
+        const yMax = currentMetricData.max;
+        const yRange = yMax - yMin || 1; // Avoid division by zero
+        
+        // Draw axes and grid
+        drawAxes(ctx, canvas);
+        
+        // Draw the line
+        ctx.beginPath();
+        ctx.strokeStyle = "#4a6cf7";
+        ctx.lineWidth = 1.5;
+        
+        // Downsample for better performance
+        const step = Math.max(1, Math.ceil(yValues.length / 1000));
+        
+        for (let i = 0; i < yValues.length; i += step) {
+          const x = padding + ((xValues[i] - xMin) / (xMax - xMin)) * (canvas.width - 2 * padding);
+          const y = canvas.height - padding - ((yValues[i] - yMin) / yRange) * (canvas.height - 2 * padding);
+          
+          if (i === 0) {
+            ctx.moveTo(x, y);
+          } else {
+            ctx.lineTo(x, y);
+          }
+        }
+        
+        ctx.stroke();
+        
+        // Add title and labels
+        const metricName = {
+          'raw': 'Raw EEG Signal',
+          'calm': 'Calm Score',
+          'focus': 'Focus Score'
+        }[currentMetricData.type] || 'EEG Data';
+        
+        ctx.fillStyle = '#333';
+        ctx.font = '16px Arial';
+        ctx.textAlign = 'center';
+        
+        // Chart title
+        const title = dataFileSelect.value 
+          ? `${metricName} - ${dataFileSelect.value.replace('.json', '')}`
+          : metricName;
+        ctx.fillText(title, canvas.width / 2, 30);
+        
+        // Y-axis label
+        ctx.save();
+        ctx.rotate(-Math.PI / 2);
+        ctx.fillText(metricName, -canvas.height / 2, 20);
+        ctx.restore();
       }
       
       // Update chart title based on selection
