@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>EEG Data Visualizer</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        margin: 20px;
+      }
+      .controls {
+        margin-bottom: 20px;
+      }
+      select, button {
+        padding: 8px;
+        margin-right: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <h2>EEG Data Visualizer</h2>
+    <div class="controls">
+      <select id="dataType">
+        <option value="">Select Data Type</option>
+        <option value="alpha-reative-state">Alpha Creative State</option>
+        <option value="alpha-resting-state">Alpha Resting State</option>
+        <option value="eyes-closed">Eyes Closed</option>
+        <option value="ssvep">SSVEP</option>
+        <option value="visual-evoked-potential">Visual Evoked Potential</option>
+      </select>
+      
+      <select id="dataFile" disabled>
+        <option value="">Select a file</option>
+      </select>
+      
+      <button id="loadBtn" disabled>Load Data</button>
+    </div>
+    <canvas
+      id="alphaChart"
+      width="800"
+      height="400"
+      style="border:1px solid #000000;"
+    ></canvas>
+    <script>
+      // Available data files structure with actual file names
+      const dataFiles = {
+        'alpha-reative-state': [
+          'Green salamander.json', 
+          'Obsidian kangaroo.json'
+        ],
+        'alpha-resting-state': [
+          'Forestgreen crow.json',
+          'Green gorilla.json'
+        ],
+        'eyes-closed': [
+          'Crimson hawk.json',
+          'Ghostwhite penguin.json',
+          'Pink buffalo.json',
+          'Sapphire lizard.json',
+          'Silver koala.json',
+          'Vanilla moose.json'
+        ],
+        'ssvep': [
+          'Darkred chameleon.json',
+          'Rainbow cat.json'
+        ],
+        'visual-evoked-potential': [
+          'Cyan moose.json',
+          'Rosewood chicken.json'
+        ]
+      };
+
+      // DOM elements
+      const dataTypeSelect = document.getElementById('dataType');
+      const dataFileSelect = document.getElementById('dataFile');
+      const loadBtn = document.getElementById('loadBtn');
+
+      // Event listeners
+      dataTypeSelect.addEventListener('change', updateFileDropdown);
+      loadBtn.addEventListener('click', loadAndPlotData);
+
+      // Update file dropdown based on selected data type
+      function updateFileDropdown() {
+        const selectedType = dataTypeSelect.value;
+        dataFileSelect.innerHTML = '<option value="">Select a file</option>';
+        
+        if (selectedType) {
+          const files = dataFiles[selectedType] || [];
+          files.forEach(file => {
+            const option = document.createElement('option');
+            option.value = file;
+            option.textContent = file;
+            dataFileSelect.appendChild(option);
+          });
+          dataFileSelect.disabled = false;
+        } else {
+          dataFileSelect.disabled = true;
+          loadBtn.disabled = true;
+        }
+      }
+
+      // Enable/disable load button based on selection
+      dataFileSelect.addEventListener('change', () => {
+        loadBtn.disabled = !dataFileSelect.value;
+      });
+
+      // Function to fetch and plot the data
+      async function loadAndPlotData() {
+        clearCanvas(); // Clear the canvas before plotting new data
+        
+        const canvas = document.getElementById("alphaChart");
+        const ctx = canvas.getContext("2d");
+        
+        try {
+          const dataType = dataTypeSelect.value;
+          const dataFile = dataFileSelect.value;
+          
+          if (!dataType || !dataFile) {
+            throw new Error('Please select both data type and file');
+          }
+          
+          const response = await fetch(`dummy-data/${dataType}/${dataFile}`);
+          if (!response.ok) {
+            throw new Error(`Failed to load data file: ${response.statusText}`);
+          }
+          const jsonData = await response.json();
+          
+          // Extract samples array from the JSON
+          const samples = jsonData.samples || [];
+          if (samples.length === 0) {
+            throw new Error('No data samples found in the file');
+          }
+
+          const canvas = document.getElementById("alphaChart");
+          const ctx = canvas.getContext("2d");
+
+          // Extract x and y values
+          // Using the first data point from each sample's data array as the y-value
+          // and the timestamp as the x-value
+          const xValues = samples.map((item) => item.timestamp);
+          let yValues = samples.map((item) => {
+            // Convert the first data point to a number, or use 0 if not available
+            return item.data && item.data.length > 0 ? parseFloat(item.data[0]) : 0;
+          });
+          
+          // Apply smoothing to reduce noise
+          yValues = smoothData(yValues, 10); // Adjust the window size (10) as needed
+
+          // Find min and max for scaling
+          const xMin = Math.min(...xValues);
+          const xMax = Math.max(...xValues);
+          const yMin = Math.min(...yValues);
+          const yMax = Math.max(...yValues);
+
+          // Padding for axes
+          const padding = 50;
+
+          // Draw x axis
+          ctx.beginPath();
+          ctx.moveTo(padding, canvas.height - padding);
+          ctx.lineTo(canvas.width - padding, canvas.height - padding);
+          ctx.stroke();
+
+          // Draw y axis
+          ctx.beginPath();
+          ctx.moveTo(padding, padding);
+          ctx.lineTo(padding, canvas.height - padding);
+          ctx.stroke();
+
+          // Label axes (simple text)
+          ctx.font = "12px Arial";
+          ctx.fillText("Timestamp (ms)", canvas.width / 2, canvas.height - 10);
+          ctx.save();
+          ctx.rotate(-Math.PI / 2);
+          ctx.fillText("Alpha Reactive Score (0-1)", -canvas.height / 2, 20);
+          ctx.restore();
+
+          // Plot the line
+          ctx.beginPath();
+          ctx.strokeStyle = "blue";
+          ctx.lineWidth = 1.5;
+          
+          // Only plot every 10th point to reduce visual clutter
+          const step = Math.ceil(samples.length / 1000) || 1; // Adjust the divisor to control density
+          
+          for (let i = 0; i < samples.length; i += step) {
+            const x = padding + ((xValues[i] - xMin) / (xMax - xMin)) * (canvas.width - 2 * padding);
+            const y = canvas.height - padding - ((yValues[i] - yMin) / (yMax - yMin)) * (canvas.height - 2 * padding);
+            
+            if (i === 0) {
+              ctx.moveTo(x, y);
+            } else {
+              ctx.lineTo(x, y);
+            }
+          }
+          ctx.stroke();
+          
+          // Add a title
+          ctx.fillStyle = 'black';
+          ctx.font = '16px Arial';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${dataType} - ${dataFile.replace('.json', '')}`, canvas.width / 2, 30);
+        } catch (error) {
+          console.error("Error loading or plotting data:", error);
+          const errorDiv = document.getElementById('error') || document.createElement('div');
+          errorDiv.id = 'error';
+          errorDiv.style.color = 'red';
+          errorDiv.textContent = `Error: ${error.message}`;
+          if (!document.getElementById('error')) {
+            document.body.appendChild(errorDiv);
+          }
+        }
+      }
+
+      // Clear the canvas completely
+      function clearCanvas() {
+        const canvas = document.getElementById("alphaChart");
+        const ctx = canvas.getContext("2d");
+        // Clear the entire canvas
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        // Clear any error messages
+        const errorDiv = document.getElementById('error');
+        if (errorDiv) {
+          errorDiv.remove();
+        }
+        
+        // Redraw the axes
+        drawAxes(ctx, canvas);
+      }
+      
+      // Draw just the axes
+      function drawAxes(ctx, canvas) {
+        const padding = 50;
+        
+        // Draw x axis
+        ctx.beginPath();
+        ctx.strokeStyle = 'black';
+        ctx.moveTo(padding, canvas.height - padding);
+        ctx.lineTo(canvas.width - padding, canvas.height - padding);
+        ctx.stroke();
+
+        // Draw y axis
+        ctx.beginPath();
+        ctx.moveTo(padding, padding);
+        ctx.lineTo(padding, canvas.height - padding);
+        ctx.stroke();
+
+        // Label axes
+        ctx.font = "12px Arial";
+        ctx.fillStyle = 'black';
+        ctx.fillText("Timestamp (ms)", canvas.width / 2, canvas.height - 10);
+        ctx.save();
+        ctx.rotate(-Math.PI / 2);
+        ctx.fillText("Signal Value", -canvas.height / 2, 20);
+        ctx.restore();
+      }
+      
+      // Simple moving average function to smooth the data
+      function smoothData(data, windowSize = 5) {
+        if (windowSize < 2) return data.slice();
+        const smoothed = [];
+        const halfWindow = Math.floor(windowSize / 2);
+        
+        for (let i = 0; i < data.length; i++) {
+          let sum = 0;
+          let count = 0;
+          
+          // Average over the window
+          for (let j = Math.max(0, i - halfWindow); j <= Math.min(data.length - 1, i + halfWindow); j++) {
+            sum += data[j];
+            count++;
+          }
+          
+          smoothed.push(sum / count);
+        }
+        return smoothed;
+      }
+      
+      // Update chart title based on selection
+      function updateChartTitle() {
+        const title = document.getElementById('chartTitle');
+        if (title) {
+          title.textContent = `${dataTypeSelect.options[dataTypeSelect.selectedIndex].text} - ${dataFileSelect.value}`;
+        }
+      }
+    </script>
+  </body>
+</html>
